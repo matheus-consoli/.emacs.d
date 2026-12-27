@@ -313,6 +313,16 @@
      `(markdown-code-face ((t (:background ,.bg-popup :height 0.9 :weight light))))
      `(markdown-inline-code-face ((t (:height 0.9))))
      `(markdown-link-face ((t (:foreground ,.purple))))
+     `(consoli-markdown-heading-1 ((t (:foreground ,.lavender))))
+     `(consoli-markdown-heading-2 ((t (:foreground ,.rose))))
+     `(consoli-markdown-heading-3 ((t (:foreground ,.teal))))
+     `(consoli-markdown-heading-4 ((t (:foreground ,.blue))))
+     `(consoli-markdown-heading-5 ((t (:foreground ,.purple))))
+     `(consoli-markdown-heading-6 ((t (:foreground ,.magenta))))
+     `(consoli-markdown-code ((t (:inherit fixed-pitch :background ,.bg-popup :height 1.05 :extend t))))
+     `(consoli-markdown-quote ((t (:foreground ,.grey-docstring :slant italic))))
+     `(consoli-markdown-table-header ((t (:background ,.bg-selection :weight bold))))
+     `(consoli-markdown-table-row ((t (:background ,.bg-alt))))
 
      ;; dired
      `(dired-directory ((t (:foreground ,.purple))))
@@ -860,7 +870,8 @@
 
 (defun tale-themes--style-special-buffer ()
   "Apply Tale styling once to the current buffer."
-  (unless tale-themes--special-remaps
+  (unless (or tale-themes--special-remaps
+              (derived-mode-p 'consoli-markdown-view-mode))
     (dolist (variable '(left-fringe-width right-fringe-width
                         default-text-properties truncate-lines))
       (push (list variable (local-variable-p variable) (symbol-value variable))

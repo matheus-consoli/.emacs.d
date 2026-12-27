@@ -2761,26 +2761,17 @@ With ARG, pass the prefix argument to `indent-new-comment-line'."
 (use-package markdown-ts-mode
   :straight nil
   :mode ("\\.md\\'" . markdown-ts-mode)
-  :init
-  (defun my/toggle-markdown-mode ()
-    "Toggle between editing and viewing Markdown."
-    (interactive)
-    (cond
-     ((memq major-mode '(markdown-view-mode markdown-ts-view-mode))
-      (markdown-ts-mode)
-      (read-only-mode -1))
-     ((fboundp 'markdown-ts-view-mode)
-      (markdown-ts-view-mode))
-     (t (markdown-view-mode))))
-
-  (defun consoli-config/markdown-toggle-key ()
-    (local-set-key (kbd "C-x C-q") #'my/toggle-markdown-mode))
-
-  (add-hook 'markdown-view-mode-hook #'consoli-config/markdown-toggle-key)
-  (add-hook 'markdown-ts-view-mode-hook #'consoli-config/markdown-toggle-key)
-  (add-hook 'markdown-ts-mode-hook #'consoli-config/markdown-toggle-key)
   :config
   (require 'markdown-ts-mode-x))
+
+(use-package consoli-markdown
+  :straight nil
+  :commands consoli-markdown-preview
+  :init
+  (with-eval-after-load 'markdown-ts-mode
+    (keymap-set markdown-ts-mode-map "C-x C-q" #'consoli-markdown-preview))
+  (with-eval-after-load 'markdown-mode
+    (keymap-set markdown-mode-map "C-x C-q" #'consoli-markdown-preview)))
 
 (use-package roc-ts-mode
   :mode ("\\.roc\\'" . roc-ts-mode)
