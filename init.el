@@ -4,22 +4,6 @@
 ;;;; BOOTSTRAP & PACKAGE MANAGEMENT
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; performance optimization during startup
-(setq-default garbage-collection-messages nil)
-
-;; UTF-8 encoding setup
-(prefer-coding-system       'utf-8)
-(set-default-coding-systems 'utf-8)
-(set-terminal-coding-system 'utf-8)
-(set-keyboard-coding-system 'utf-8)
-(setq-default default-buffer-file-coding-system 'utf-8)
-
-(setq-default package-enable-at-startup nil)
-
-(setq-default straight-cache-autoloads t
-              straight-use-package-by-default t
-              straight-vc-git-default-clone-depth 1)
-
 (straight-use-package 'use-package)
 (setq use-package-compute-statistics nil)
 
@@ -73,7 +57,6 @@
 (use-package emacs
   :hook (after-init . consoli-config/setup-core-modes)
   :custom
-  (initial-major-mode 'org-mode)
   (read-file-name-completion-ignore-case t)
   (read-buffer-completion-ignore-case t)
   (completion-ignore-case t)
@@ -94,10 +77,6 @@
   (treesit-font-lock-level 4)
 
   :init
-  ;; Load paths
-  (add-to-list 'load-path (expand-file-name "my-themes" user-emacs-directory))
-  (add-to-list 'load-path (expand-file-name "lisp" user-emacs-directory))
-
   ;; Helper functions
   (defun consoli-config/setup-core-modes ()
     "Initialize core Emacs modes."
@@ -105,7 +84,6 @@
     (repeat-mode)
     (xterm-mouse-mode t)
     (window-divider-mode t)
-    (pending-delete-mode t)
     (delete-selection-mode t)
     (global-auto-composition-mode)
     (global-auto-revert-mode))
@@ -317,7 +295,35 @@
   :defer t)
 
 (use-package project
-  :straight (:type built-in))
+  :straight (:type built-in)
+  :config
+  (defun consoli-config/discover-projects (&rest _)
+    "Remember Git repositories under ~/projects before choosing a project.
+Skip 3D-print folders, symbolic links, and repository contents."
+    (let ((root (expand-file-name "~/projects/"))
+          (known (mapcar #'expand-file-name (project-known-project-roots))))
+      (cl-labels
+          ((scan (directory)
+             (when (file-readable-p directory)
+               (if (file-exists-p (expand-file-name ".git" directory))
+                   (when-let* ((project (project-current nil directory))
+                               ((not (member (expand-file-name (project-root project))
+                                             known))))
+                     (project-remember-project project))
+                 (dolist (child (directory-files directory t
+                                                directory-files-no-dot-files-regexp))
+                   (when (and (file-directory-p child)
+                              (not (file-symlink-p child))
+                              (not (member (file-name-nondirectory child)
+                                           '("3d_prints" "3d_printer"))))
+                     (scan child)))))))
+        (when (file-directory-p root)
+          (scan root)))))
+
+  ;; The switch command reads its interactive arguments before :before advice
+  ;; runs, so discover repositories at the prompt instead.
+  (advice-add 'project-prompt-project-dir :before
+              #'consoli-config/discover-projects))
 
 (defun consoli-config/eglot-mode-if-available ()
   "Start eglot if a server is available for this mode."
@@ -346,6 +352,7 @@
   (eldoc-echo-area-display-truncation-message nil)
 
   :config
+  (require 'consoli-eglot)
   ;; Server programs
   (add-to-list 'eglot-server-programs
                '(toml-ts-mode . ("taplo" "lsp" "stdio")))
@@ -490,12 +497,11 @@
   :hook (breadcrumb-mode . breadcrumb-icons-mode)
   :custom
   (breadcrumb-icons-icon-string "󠀠") ;; M-x insert-icon TAG SPACE
-  (breadcrumb-icons-icon-spacing 2)
-  :load-path "~/.emacs.d/lisp")
+  (breadcrumb-icons-icon-spacing 2))
 
-(use-package flycheck-eglot
-  :after (flycheck eglot)
-  :config
+;; Flycheck 38+ includes the Eglot bridge.  Loading the old standalone
+;; package overrides it and rejects Eglot's newer refactor diagnostics.
+(with-eval-after-load 'flycheck
   (global-flycheck-eglot-mode 1))
 
 (use-package eglot-x
@@ -1432,7 +1438,9 @@ targets."
   :after marginalia
   :hook (marginalia-mode . nerd-icons-completion-marginalia-setup)
   :init
-  (nerd-icons-completion-mode))
+  (nerd-icons-completion-mode)
+  :config
+  (require 'consoli-project-icons))
 
 (use-package all-the-icons-nerd-fonts
   :defer t
@@ -1461,8 +1469,7 @@ targets."
   (kaolin-themes-distinct-fringe nil)
   (kaolin-themes-comments-style 'alt)
   (kaolin-themes-hl-line-colored t)
-  (kaolin-themes-underline t)
-  :defer t)
+  (kaolin-themes-underline t))
 
 (use-package spacemacs-theme
   :defer t
@@ -1474,7 +1481,7 @@ targets."
 
 ;; Theme configuration
 (defvar consoli-themes
-  '((gui . dark-tale)
+  '((gui . sophisticated-dark-tale)
     (gui-light . cloud-tale)
     (cli . bright-tale))
   "Theme configuration for different display types.")
@@ -1506,6 +1513,7 @@ targets."
 ;; Initialize theme system
 (setopt custom-theme-directory (expand-file-name "my-themes" user-emacs-directory))
 (add-to-list 'custom-theme-load-path custom-theme-directory)
+(add-to-list 'load-path custom-theme-directory)
 
 ;; Custom themes apply to every frame in the session.
 (consoli-config/apply-theme)
@@ -1518,11 +1526,6 @@ targets."
 
 ;; Region selection
 (set-face-attribute 'region nil :extend nil)
-
-;; Frame parameters for better appearance
-(modify-all-frames-parameters
- '((right-divider-width . 0)
-   (internal-border-width . 0)))
 
 (setq-default overflow-newline-into-fringe nil)
 
@@ -1548,29 +1551,9 @@ targets."
      "|=" "||=" "#{" "#[" "]#" "#(" "#?" "#_" "#_(" "#:" "#!" "#="
      "&=")))
 
-(modify-all-frames-parameters
- '((right-divider-width . 0)
-   (internal-border-width . 0)))
-
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;; USER INTERFACE
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-;; Startup and UI cleanup
-(setopt inhibit-startup-screen t
-        initial-scratch-message nil)
-(eval '(setq inhibit-startup-echo-area-message "consoli"))
-
-;; Disable UI elements
-(scroll-bar-mode -1)
-(menu-bar-mode -1)
-(tool-bar-mode -1)
-
-;; Cursor configuration
-(setq-default cursor-type '(bar . 1)
-              blink-cursor-delay 5
-              blink-cursor-interval 0.75
-              cursor-in-non-selected-windows '(hbar . 1))
 
 (defun consoli-config/childframe-cursor-setup (frame)
   "Adjust cursor in childframes."
@@ -1797,10 +1780,11 @@ targets."
 (use-package centaur-tabs
   :hook (after-init . centaur-tabs-mode)
   :config
+  (setq centaur-tabs-hide-tab-function #'consoli-config/centaur-tabs-hide-tab)
   (centaur-tabs-headline-match)
   (consoli-config/setup-centaur-hooks)
   :init
-  (defun centaur-tabs-hide-tab (x)
+  (defun consoli-config/centaur-tabs-hide-tab (x)
     "Do no to show buffer X in tabs."
     (let ((name (format "%s" x)))
       (or
@@ -1856,14 +1840,12 @@ targets."
   (centaur-tabs-set-close-button nil)
   (centaur-tabs-style "alternate")
   (centaur-tabs-new-tab-text "")
-  ;;(centaur-tabs-hide-tab-function 'centaur-tabs-hide-tab)
   (centaur-tabs-set-bar nil)
   (x-underline-at-descent-line t) ;; to correctly display the icon
   (centaur-tabs-cycle-scope 'tabs)
   (centaur-tabs-gray-out-icons 'buffer)
   (centaur-tabs-set-icons t)
   (centaur-tabs-icon-type 'nerd-icons)
-  (centaur-tabs-gray-out-icons 'buffer)
   (centaur-tabs-modified-marker t)
   (centaur-tabs-enable-key-bindings t))
 
@@ -1872,11 +1854,9 @@ targets."
 (use-package treemacs
   :defer t
   :custom
-  (treemacs-file-follow-delay 3)
   (treemacs-expand-after-init nil)
   (treemacs-file-follow-delay 1.5)
   :config
-  (treemacs-resize-icons 11)
   (treemacs-git-commit-diff-mode t)
   (treemacs-fringe-indicator-mode 'always)
   (treemacs-follow-mode t)
@@ -2038,15 +2018,9 @@ may not be efficient."
   :straight (:host github :repo "emacsmirror/org" :files ("lisp/*.el" "contrib/lisp/*.el"))
   :hook ((org-mode . variable-pitch-mode)
          (org-mode . org-appear-mode)
-         (org-mode . olivetti-mode)
-         (org-mode . (lambda ()
-                       "Beautify Org Checkbox Symbol"
-                       (push '("[ ]" . "") prettify-symbols-alist)
-                       (push '("[X]" . "" ) prettify-symbols-alist)
-                       (push '("[-]" . "" ) prettify-symbols-alist)
-                       (prettify-symbols-mode)))
-         (org-mode . rasmus/org-prettify-symbols)
-         (org-after-todo-statistics . org-summary-todo))
+         (org-mode . consoli-config/org-mode-setup)
+         (org-after-todo-statistics . org-summary-todo)
+         (org-checkbox-statistics . consoli-config/org-checkbox-todo))
   :custom
   ;; Basic org settings
   (org-adapt-indentation nil)
@@ -2115,24 +2089,18 @@ may not be efficient."
                   (unless (string-equal todo-state "TODO")
                     (org-todo 'todo))))))))))
 
-;; Font-lock customizations
-(font-lock-add-keywords
- 'org-mode
- `(("^[ \t]*\\(?:[-+*]\\|[0-9]+[).]\\)[ \t]+\\(\\(?:\\[@\\(?:start:\\)?[0-9]+\\][ \t]*\\)?\\[\\(?:X\\|\\([0-9]+\\)/\\2\\)\\][^\n]*\n\\)"
-    1 'org-checkbox-done-text prepend))
- 'append)
-
-(font-lock-add-keywords 'org-mode
-                        '(("^ *\\([-]\\) "
-                           (0 (prog1 () (compose-region (match-beginning 1) (match-end 1) "•"))))))
-
 (use-package org-modern
   :after org
   :custom
+  (org-modern-list '((?+ . "◦") (?- . "•") (?* . "•")))
   (org-modern-fold-stars '(("󠀠" . "󠀠") ("󠀠" . "󠀠") ("󠀠" . "󠀠") ("󠀠" . "󠀠") ("󠀠" . "󠀠"))) ;; insert-char tag-space
   :hook (org-mode . org-modern-mode))
 
 (use-package org-variable-pitch
+  ;; MELPA's Codeberg repository is unavailable; use the preserved fork.
+  :straight (:host github :repo "non-Jedi/elisp"
+             :local-repo "org-variable-pitch"
+             :files ("org-variable-pitch.el") :inherit nil)
   :after org)
 
 (use-package org-appear
@@ -2141,8 +2109,7 @@ may not be efficient."
 
 (use-package org-fringe-levels
   :straight (org-fringe-levels :type built-in)
-  :hook (org-mode . org-fringe-levels-mode)
-  :load-path "~/.emacs.d/lisp")
+  :hook (org-mode . org-fringe-levels-mode))
 
 (defface org-checkbox-done-text
   '((t (:foreground "#71696A" :strike-through t)))
@@ -2156,23 +2123,18 @@ may not be efficient."
 
 (defun consoli-config/org-mode-setup ()
   "Complete setup for org-mode."
+  ;; Reserve a small visual gap above the text without inserting blank lines.
+  (setq-local header-line-format
+              (propertize " " 'face '(:inherit default :height 0.6 :box nil
+                                     :underline nil :overline nil)))
   ;; Beautify Org Checkbox Symbol
   (push '("[ ]" . "") prettify-symbols-alist)
   (push '("[X]" . "" ) prettify-symbols-alist)
   (push '("[-]" . "" ) prettify-symbols-alist)
-  (prettify-symbols-mode)
   ;; Setup prettify symbols for src blocks
   (rasmus/org-prettify-symbols)
   ;; Disable drag-stuff in org buffers
   (drag-stuff-mode -1))
-
-(add-hook 'org-mode-hook #'consoli-config/org-mode-setup)
-
-(add-hook 'org-mode-hook (lambda ()
-                           (push '("[ ]" . "") prettify-symbols-alist)
-                           (push '("[X]" . "" ) prettify-symbols-alist)
-                           (push '("[-]" . "" ) prettify-symbols-alist)
-                           (prettify-symbols-mode)))
 
 (font-lock-add-keywords 'org-mode
                         '(("^ *\\([-]\\) "
@@ -2319,73 +2281,6 @@ may not be efficient."
                       "\\|^#\\+[[:alpha:]_]+:.*$" ;; org-mode metadata
                       "\\|^:PROPERTIES:\n\\(.+\n\\)+:END:\n"
                       "\\)"))
-
-(with-eval-after-load 'org
-  (defun rasmus/org-prettify-symbols ()
-    (mapc (apply-partially 'add-to-list 'prettify-symbols-alist)
-          (-mapcat (lambda (x) (list x (cons (upcase (car x)) (cdr x))))
-                   `(("#+begin_src" . ?)
-                     ("#+end_src"   . ?)
-                     ("#+header:" . ,rasmus/ob-header-symbol)
-                     ("#+begin_quote" . ?)
-                     ("#+end_quote" . ?)
-                     ("#+begin_comment" . ?)
-                     ("#+end_comment" . ?))))
-    (turn-on-prettify-symbols-mode)
-    (add-hook 'post-command-hook 'rasmus/org-prettify-src t t)))
-
-(defun org-summary-todo (n-done n-not-done)
-  "Switch entry to DONE when all subentries are done, to TODO otherwise."
-  (let (org-log-done org-log-states)   ; turn off logging
-    (org-todo (if (= n-not-done 0) "DONE" "TODO"))))
-(add-hook 'org-after-todo-statistics-hook #'org-summary-todo)
-
-(defun consoli-config/org-checkbox-todo ()
-  "Switch header TODO state to DONE when all checkboxes are ticked, to TODO otherwise"
-  (let ((todo-state (org-get-todo-state)) beg end)
-    (unless (not todo-state)
-      (save-excursion
-        (org-back-to-heading t)
-        (setq beg (point))
-        (end-of-line)
-        (setq end (point))
-        (goto-char beg)
-        (if (re-search-forward "\\[\\([0-9]*%\\)\\]\\|\\[\\([0-9]*\\)/\\([0-9]*\\)\\]"
-                               end t)
-            (if (match-end 1)
-                (if (equal (match-string 1) "100%")
-                    (unless (string-equal todo-state "DONE")
-                      (org-todo 'done))
-                  (unless (string-equal todo-state "TODO")
-                    (org-todo 'todo)))
-              (if (and (> (match-end 2) (match-beginning 2))
-                       (equal (match-string 2) (match-string 3)))
-                  (unless (string-equal todo-state "DONE")
-                    (org-todo 'done))
-                (unless (string-equal todo-state "TODO")
-                  (org-todo 'todo)))))))))
-
-(add-hook 'org-checkbox-statistics-hook 'consoli-config/org-checkbox-todo)
-
-;; (setq-default
-;;  ;; adapt indentation of content to match its heading
-;;  org-adapt-indentation nil
-;;  org-ellipsis "   "
-;;  org-hide-emphasis-markers t
-;;  ;; non-nil = utf-8
-;;  org-pretty-entities t
-;;  org-startup-folded 'fold
-;;  org-return-follows-link t
-;;  ;; only needs one empty line to show an empty line when collapsed
-;;  org-cycle-separator-lines 2
-;;  ;; shift-select with mouse
-;;  org-support-shift-select 'always
-;;  ;; no help message when editing code
-;;  org-edit-src-persistent-message nil
-;;  ;; disable a_b to be rendered as subscript, still can use a_{b} to get the same result
-;;  org-use-sub-superscripts nil)
-
-;; (set-face-attribute 'org-ellipsis nil :inherit 'default :box nil :underline nil :weight 'ultra-bold)
 
 (defun consoli-config/treesit-italic-keywords ()
   "Use italic keywords in buffers with an active Tree-sitter parser."
@@ -2715,8 +2610,16 @@ With ARG, pass the prefix argument to `indent-new-comment-line'."
   (treesitter-context-background-color (face-attribute 'default :background)))
 
 (use-package treesit-fold
-  :hook (after-init . global-treesit-fold-mode)
+  :commands global-treesit-fold-mode
   :straight (:host github :repo "emacs-tree-sitter/treesit-fold")
+  :init
+  (defun consoli-config/enable-treesit-fold ()
+    "Load folding when the first buffer with a Tree-sitter parser is ready."
+    (when (and (fboundp 'treesit-parser-list) (treesit-parser-list))
+      (global-treesit-fold-mode 1)
+      (remove-hook 'after-change-major-mode-hook
+                   #'consoli-config/enable-treesit-fold)))
+  (add-hook 'after-change-major-mode-hook #'consoli-config/enable-treesit-fold)
   :custom
   (treesit-fold-summary-show nil)
   :config
@@ -2881,10 +2784,14 @@ With ARG, pass the prefix argument to `indent-new-comment-line'."
 
 (use-package roc-ts-mode
   :mode ("\\.roc\\'" . roc-ts-mode)
+  :bind (:map roc-ts-mode-map
+              ("C-c C-f" . eglot-format-buffer))
   :init
+  (setq roc-ts-program
+        (expand-file-name "~/projects/languages/roc/roc-linux_arm64-0.1.0/roc"))
   (with-eval-after-load 'eglot
-    (add-to-list 'eglot-server-programs
-                 '(roc-ts-mode . ("/home/consoli/projects/languages/roc_nightly-linux_arm64-2026-09-03-62fcb65/roc" "experimental-lsp"))))
+    (setf (alist-get 'roc-ts-mode eglot-server-programs)
+          (list roc-ts-program "experimental-lsp")))
   (add-hook 'roc-ts-mode-hook #'eglot-ensure)
   :config
   (when-let* ((recipe (assq 'roc treesit-language-source-alist)))
@@ -3132,8 +3039,6 @@ With ARG, pass the prefix argument to `indent-new-comment-line'."
     (global-clipetty-mode t)))
 
 (setq-default focus-follows-mouse t)
-
-(global-set-key (kbd "<f9>") 'whitespace-cleanup)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;;; GLOBAL KEYBINDINGS

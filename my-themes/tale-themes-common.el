@@ -965,8 +965,9 @@
       (message "Reloaded %s theme" current-theme))))
 
 (defconst tale-themes--variants
-  '(dark-tale bright-tale witch-tale vampire-tale
-    honed-tale cloud-tale sophisticated-dark-tale sophisticated-light-tale)
+  '(dark-tale bright-tale witch-tale vampire-tale velvet-tale
+    honed-tale cloud-tale sophisticated-dark-tale sophisticated-light-tale
+    apothecary-tale midnight-sun-tale spellbound-tale)
   "Tale themes in cycling order.")
 
 (defun tale-themes-switch-variant ()

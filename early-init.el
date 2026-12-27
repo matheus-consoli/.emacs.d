@@ -1,4 +1,16 @@
 ;;; -*- lexical-binding: t; -*-
+;; Raise the GC threshold before any other startup configuration allocates memory.
+(setq-default garbage-collection-messages nil
+              gc-cons-threshold most-positive-fixnum
+              gc-cons-percentage 0.6)
+
+;; UTF-8 encoding setup
+(prefer-coding-system       'utf-8)
+(set-default-coding-systems 'utf-8)
+(set-terminal-coding-system 'utf-8)
+(set-keyboard-coding-system 'utf-8)
+(setq-default default-buffer-file-coding-system 'utf-8)
+
 ;; tell emacs to use plists for lsp
 (setenv "LSP_USE_PLISTS" "true")
 (setq-default lsp-use-plists t)
@@ -9,14 +21,25 @@
 (set-frame-parameter nil 'ns-appearance 'dark)
 (set-frame-parameter nil 'ns-transparent-titlebar nil)
 
+;; Set frame geometry and cursor defaults before creating graphical frames.
+(setf (alist-get 'right-divider-width default-frame-alist) 0
+      (alist-get 'internal-border-width default-frame-alist) 0)
+
+;; Cursor configuration
+(setq-default cursor-type '(bar . 1)
+              blink-cursor-delay 5
+              blink-cursor-interval 0.75
+              cursor-in-non-selected-windows '(hbar . 1))
+
+;; Start the scratch buffer in Org mode in GUI, terminal, and daemon sessions.
+(setopt initial-major-mode 'org-mode
+        initial-scratch-message nil
+        inhibit-startup-screen t)
+
 (make-directory (concat user-emacs-directory "backup/auto-saves") t)
 
 ;; Disable package.el in favor of straight.el
 (setq-default package-enable-at-startup nil)
-
-;; Disable garbage collection during startup
-(setq-default gc-cons-threshold most-positive-fixnum)
-(setq-default gc-cons-percentage 0.6)
 
 (add-hook 'emacs-startup-hook
           (lambda ()
@@ -65,7 +88,6 @@
                             "-fomit-frame-pointer"
                             "-floop-nest-optimize"
                             "-fipa-pta"
-                            "-fno-finite-math-only"
                             "-fno-semantic-interposition"
                             "-flto=auto")
                           arch-specific-options))
@@ -111,7 +133,6 @@
 
   ;; Reduce *Message* noise at startup. An empty scratch buffer (or the
   ;; dashboard) is more than enough, and faster to display.
-  (setopt inhibit-startup-screen t)
   (setq initial-buffer-choice nil
         inhibit-startup-buffer-menu t
         inhibit-x-resources t)
@@ -129,16 +150,6 @@
   ;; Suppress the vanilla startup screen completely. We've disabled it with
   ;; `inhibit-startup-screen', but it would still initialize anyway.
   (advice-add 'display-startup-screen :override #'ignore)
-
-  ;; The initial buffer is created during startup even in non-interactive
-  ;; sessions, and its major mode is fully initialized. Modes like `text-mode',
-  ;; `org-mode', or even the default `lisp-interaction-mode' load extra packages
-  ;; and run hooks, which can slow down startup.
-  ;;
-  ;; Using `fundamental-mode' for the initial buffer to avoid unnecessary
-  ;; startup overhead.
-  (setopt initial-major-mode 'fundamental-mode
-          initial-scratch-message nil)
 
   ;; Unset command line options irrelevant to the current OS. These options
   ;; are still processed by `command-line-1` but have no effect.
@@ -175,7 +186,15 @@
 
 ;; end of code taken from minimal-emacs.d
 
-;; Bootstrap straight.el
+;; Bootstrap straight.el; these options must be set before bootstrap.
+;; Emacs 31's autoload generator binds `load-suffixes' to source files.
+;; Load the decompressor first so compressed built-in sources can be read
+;; without recursively trying to decompress jka-compr.el.gz itself.
+(require 'jka-compr)
+
+(setq-default straight-cache-autoloads t
+              straight-use-package-by-default t
+              straight-vc-git-default-clone-depth 1)
 (setq straight-check-for-modifications '(check-on-save find-when-checking))
 (defvar bootstrap-version)
 (let ((bootstrap-file
